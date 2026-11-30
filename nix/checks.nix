@@ -1,12 +1,12 @@
 # ==================================================================================================
-# claude-statusline Flake Checks
+# statusline Flake Checks
 # ==================================================================================================
 
 {
   self,
   pkgs,
   dk,
-  claudeStatusline,
+  statusline,
   commonInputs,
 }:
 
@@ -39,7 +39,7 @@ in
               };
               config = {
                 _module.args.pkgs = canaryPkgs;
-                programs.claude-statusline = {
+                programs.statusline = {
                   enable = true;
                   inherit settings;
                 };
@@ -54,18 +54,18 @@ in
         models."acme/reasoning-v2" = "Reasoning v2";
       };
 
-      configFile = configuredEval.config.xdg.configFile."claude-statusline/config.toml".source;
+      configFile = configuredEval.config.xdg.configFile."statusline/config.toml".source;
     in
     assert lib.assertMsg (
-      !(emptyEval.config.xdg.configFile ? "claude-statusline/config.toml")
+      !(emptyEval.config.xdg.configFile ? "statusline/config.toml")
     ) "Home Manager module generated config.toml when settings is empty";
     assert lib.assertMsg (
-      map (pkg: pkg.drvPath) configuredEval.config.home.packages == [ claudeStatusline.drvPath ]
+      map (pkg: pkg.drvPath) configuredEval.config.home.packages == [ statusline.drvPath ]
     ) "Home Manager module reconstructed the locked package";
     pkgs.runCommand "home-module-check" { } ''
       rendered=$(
         printf '%s' '{"model":{"id":"acme/reasoning-v2"}}' \
-          | ${lib.getExe claudeStatusline} \
+          | ${lib.getExe statusline} \
             --config ${configFile} \
             --cache-dir "$TMPDIR"
       )
@@ -83,10 +83,10 @@ in
   # ------------------------------------------------------------------------------------------------
   overlay =
     let
-      overlaid = (canaryPkgs.extend self.overlays.default).claude-statusline;
+      overlaid = (canaryPkgs.extend self.overlays.default).statusline;
       fallback =
         if pkgs.stdenv.isLinux then
-          (pkgs.pkgsMusl.extend self.overlays.default).claude-statusline
+          (pkgs.pkgsMusl.extend self.overlays.default).statusline
         else
           let
             staticPlatform = canaryPkgs.stdenv.hostPlatform // {
@@ -99,20 +99,20 @@ in
               };
             };
           in
-          (self.overlays.default staticPkgs staticPkgs).claude-statusline;
+          (self.overlays.default staticPkgs staticPkgs).statusline;
     in
     assert lib.assertMsg (
-      overlaid.drvPath == claudeStatusline.drvPath
+      overlaid.drvPath == statusline.drvPath
     ) "overlay reconstructed the locked package";
     assert lib.assertMsg (
-      fallback.drvPath != claudeStatusline.drvPath
+      fallback.drvPath != statusline.drvPath
     ) "overlay reused the locked package for an incompatible platform";
     pkgs.emptyFile;
 
   # ------------------------------------------------------------------------------------------------
   # Package and Tests
   # ------------------------------------------------------------------------------------------------
-  package = claudeStatusline;
+  package = statusline;
 
   tests = dk.nuTests {
     src = ../.;

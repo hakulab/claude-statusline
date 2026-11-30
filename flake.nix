@@ -1,9 +1,9 @@
 # ==================================================================================================
-# claude-statusline Development Flake
+# statusline Development Flake
 # ==================================================================================================
 
 {
-  description = "claude-statusline packages and development environment";
+  description = "statusline packages and development environment";
 
   nixConfig = {
     extra-substituters = [ "https://hakula.cachix.org" ];
@@ -45,16 +45,16 @@
           git
         ];
 
-      mkClaudeStatusline =
+      mkStatusline =
         pkgs:
         (devkit.lib.mkLib pkgs).mkNuApplication {
-          pname = "claude-statusline";
+          pname = "statusline";
           version = "1.0.0";
           src = ./src;
           runtimeInputs = runtimeInputs pkgs;
           meta = {
-            description = "Modular, non-blocking Claude Code statusline with pluggable cost providers";
-            homepage = "https://github.com/hakulab/claude-statusline";
+            description = "Modular, non-blocking multi-agent statusline with pluggable cost providers";
+            homepage = "https://github.com/hakulab/statusline";
             license = lib.licenses.mit;
             platforms = lib.platforms.all;
           };
@@ -67,7 +67,7 @@
       packageFor =
         pkgs:
         let
-          locked = self.packages.${pkgs.stdenv.hostPlatform.system}.claude-statusline or null;
+          locked = self.packages.${pkgs.stdenv.hostPlatform.system}.statusline or null;
         in
         if
           locked != null
@@ -77,7 +77,7 @@
         then
           locked
         else
-          mkClaudeStatusline pkgs;
+          mkStatusline pkgs;
 
       # A key lets the module system deduplicate the module when it is imported twice.
       homeModuleKey = "${self}/flake.nix#homeModules.default";
@@ -86,7 +86,7 @@
     # Overlay and Home Manager Module
     # ----------------------------------------------------------------------------------------------
     {
-      overlays.default = _: prev: { claude-statusline = packageFor prev; };
+      overlays.default = _: prev: { statusline = packageFor prev; };
 
       homeModules.default = {
         _class = "homeManager";
@@ -106,7 +106,7 @@
         dk = devkit.lib.mkLib pkgs;
 
         commonInputs = runtimeInputs pkgs;
-        claudeStatusline = mkClaudeStatusline pkgs;
+        statusline = mkStatusline pkgs;
 
         preCommit = dk.preCommit {
           src = ./.;
@@ -124,7 +124,7 @@
         # Dev Shell
         # ------------------------------------------------------------------------------------------
         devShells.default = pkgs.mkShell {
-          name = "claude-statusline-dev";
+          name = "statusline-dev";
 
           packages = [
             dk.nushell
@@ -139,8 +139,8 @@
         # Packages
         # ------------------------------------------------------------------------------------------
         packages = {
-          default = claudeStatusline;
-          claude-statusline = claudeStatusline;
+          default = statusline;
+          inherit statusline;
         };
 
         # ------------------------------------------------------------------------------------------
@@ -151,7 +151,7 @@
             self
             pkgs
             dk
-            claudeStatusline
+            statusline
             commonInputs
             ;
         };

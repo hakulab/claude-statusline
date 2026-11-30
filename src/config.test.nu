@@ -12,7 +12,6 @@ use ./config.nu [
   default-config-path
   load-config
   row-separator
-  should-show-block
   source-matches
 ]
 
@@ -28,7 +27,7 @@ def "test default-config-path falls back when xdg config home is empty" [] {
   } {
     default-config-path
   }
-  assert equal $resolved ($home | path join ".config/claude-statusline/config.toml")
+  assert equal $resolved ($home | path join ".config/statusline/config.toml")
 }
 
 def "test load-config returns defaults when default path is absent" [] {
@@ -189,176 +188,10 @@ def "test load-config preserves unknown theme keys and marks non-record theme se
 }
 
 # --------------------------------------------------------------------------------------------------
-# Block Visibility and Cost Source Matching
+# Cost Source Matching
 # --------------------------------------------------------------------------------------------------
 
-def "test should-show-block keeps block visible for subscription environments" [] {
-  let cases = [
-    {
-      name: "empty environment"
-      env: {}
-    }
-    {
-      name: "unrelated environment variable"
-      env: {HOME: "/tmp"}
-    }
-    {
-      name: "empty and whitespace-only Claude variables"
-      env: {
-        ANTHROPIC_API_KEY: "   "
-        ANTHROPIC_AUTH_TOKEN: ""
-        ANTHROPIC_BASE_URL: "  "
-        CLAUDE_CODE_USE_BEDROCK: ""
-        CLAUDE_CODE_USE_VERTEX: "   "
-        CLAUDE_CODE_USE_FOUNDRY: ""
-      }
-    }
-    {
-      name: "official Anthropic base URL"
-      env: {ANTHROPIC_BASE_URL: "https://api.anthropic.com"}
-    }
-    {
-      name: "official base URL with trailing slash"
-      env: {ANTHROPIC_BASE_URL: "https://api.anthropic.com/"}
-    }
-    {
-      name: "official base URL with multiple trailing slashes"
-      env: {ANTHROPIC_BASE_URL: "https://api.anthropic.com///"}
-    }
-    {
-      name: "official base URL uppercase with trailing slash"
-      env: {ANTHROPIC_BASE_URL: "HTTPS://API.ANTHROPIC.COM/"}
-    }
-    {
-      name: "official base URL with surrounding whitespace"
-      env: {ANTHROPIC_BASE_URL: "  https://api.anthropic.com/  "}
-    }
-    {
-      name: "falsy cloud flag 0"
-      env: {CLAUDE_CODE_USE_BEDROCK: "0"}
-    }
-    {
-      name: "falsy cloud flag false"
-      env: {CLAUDE_CODE_USE_VERTEX: "false"}
-    }
-    {
-      name: "falsy cloud flag FALSE"
-      env: {CLAUDE_CODE_USE_FOUNDRY: "FALSE"}
-    }
-    {
-      name: "falsy cloud flag no"
-      env: {CLAUDE_CODE_USE_BEDROCK: "no"}
-    }
-    {
-      name: "falsy cloud flag off"
-      env: {CLAUDE_CODE_USE_VERTEX: "off"}
-    }
-    {
-      name: "falsy cloud flag disabled"
-      env: {CLAUDE_CODE_USE_FOUNDRY: "disabled"}
-    }
-    {
-      name: "falsy cloud flag integer 0"
-      env: {CLAUDE_CODE_USE_BEDROCK: 0}
-    }
-    {
-      name: "falsy cloud flag bool false"
-      env: {CLAUDE_CODE_USE_VERTEX: false}
-    }
-  ]
-  for case in $cases {
-    assert equal (should-show-block $case.env) true $case.name
-  }
-}
-
-def "test should-show-block hides block for non-subscription environments" [] {
-  let cases = [
-    {
-      name: "ANTHROPIC_API_KEY set"
-      env: {ANTHROPIC_API_KEY: "sk-ant-test"}
-    }
-    {
-      name: "ANTHROPIC_API_KEY set to 0"
-      env: {ANTHROPIC_API_KEY: "0"}
-    }
-    {
-      name: "ANTHROPIC_AUTH_TOKEN set"
-      env: {ANTHROPIC_AUTH_TOKEN: "tok-test"}
-    }
-    {
-      name: "custom base URL"
-      env: {ANTHROPIC_BASE_URL: "https://proxy.example.com"}
-    }
-    {
-      name: "custom base URL with path"
-      env: {ANTHROPIC_BASE_URL: "https://proxy.example.com/anthropic"}
-    }
-    {
-      name: "non-HTTPS Anthropic base URL"
-      env: {ANTHROPIC_BASE_URL: "http://api.anthropic.com"}
-    }
-    {
-      name: "Anthropic base URL with custom path"
-      env: {ANTHROPIC_BASE_URL: "https://api.anthropic.com/proxy"}
-    }
-    {
-      name: "lookalike Anthropic base URL host"
-      env: {ANTHROPIC_BASE_URL: "https://api.anthropic.com.evil.test"}
-    }
-    {
-      name: "official base URL combined with API key"
-      env: {
-        ANTHROPIC_BASE_URL: "https://api.anthropic.com"
-        ANTHROPIC_API_KEY: "sk-ant-test"
-      }
-    }
-    {
-      name: "Bedrock flag 1"
-      env: {CLAUDE_CODE_USE_BEDROCK: "1"}
-    }
-    {
-      name: "Vertex flag true"
-      env: {CLAUDE_CODE_USE_VERTEX: "true"}
-    }
-    {
-      name: "Foundry flag TRUE"
-      env: {CLAUDE_CODE_USE_FOUNDRY: "TRUE"}
-    }
-    {
-      name: "Bedrock flag yes"
-      env: {CLAUDE_CODE_USE_BEDROCK: "yes"}
-    }
-    {
-      name: "Vertex flag YES"
-      env: {CLAUDE_CODE_USE_VERTEX: "YES"}
-    }
-    {
-      name: "Foundry flag on"
-      env: {CLAUDE_CODE_USE_FOUNDRY: "on"}
-    }
-    {
-      name: "Bedrock flag ON"
-      env: {CLAUDE_CODE_USE_BEDROCK: "ON"}
-    }
-    {
-      name: "Vertex flag padded 1"
-      env: {CLAUDE_CODE_USE_VERTEX: " 1 "}
-    }
-    {
-      name: "Foundry flag integer 1"
-      env: {CLAUDE_CODE_USE_FOUNDRY: 1}
-    }
-    {
-      name: "Bedrock flag bool true"
-      env: {CLAUDE_CODE_USE_BEDROCK: true}
-    }
-  ]
-  for case in $cases {
-    assert equal (should-show-block $case.env) false $case.name
-  }
-}
-
-def "test source-matches enforces URL boundary and env-exists" [] {
+def "test source-matches enforces URL boundary, env-exists, and agents filter" [] {
   let entry = {
     id: "billing"
     match: {
@@ -405,9 +238,18 @@ def "test source-matches enforces URL boundary and env-exists" [] {
   for case in $cases {
     assert equal (source-matches $entry $case.env) $case.expected $case.name
   }
+
+  let scoped = ($entry | upsert match ($entry.match | upsert agents ["claude"]))
+  let valid_env = {
+    ANTHROPIC_BASE_URL: "https://api.example.com"
+    BILLING_TOKEN: "present"
+  }
+  assert equal (source-matches $scoped $valid_env "claude") true
+  assert equal (source-matches $scoped $valid_env "agy") false
+  assert equal (source-matches $scoped $valid_env "") false
 }
 
-def "test active-cost-sources filters empty ids and unmatched rules" [] {
+def "test active-cost-sources filters empty ids, unmatched rules, and agents" [] {
   let cfg = {
     cost_sources: [
       {
@@ -419,13 +261,28 @@ def "test active-cost-sources filters empty ids and unmatched rules" [] {
         match: {env_exists: ["ENABLE_A"]}
       }
       {
+        id: "claude-only"
+        match: {
+          env_exists: ["ENABLE_A"]
+          agents: ["claude"]
+        }
+      }
+      {
+        id: "agy-only"
+        match: {
+          env_exists: ["ENABLE_A"]
+          agents: ["agy"]
+        }
+      }
+      {
         id: "unmatched"
         match: {env_exists: ["ENABLE_B"]}
       }
     ]
   }
-  let matched = (active-cost-sources $cfg {ENABLE_A: "1"})
-  assert equal ($matched | get id) ["matched"]
+  assert equal (active-cost-sources $cfg {ENABLE_A: "1"} "claude" | get id) ["matched" "claude-only"]
+  assert equal (active-cost-sources $cfg {ENABLE_A: "1"} "agy" | get id) ["matched" "agy-only"]
+  assert equal (active-cost-sources $cfg {ENABLE_A: "1"} | get id) ["matched"]
 }
 
 # --------------------------------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 # ==================================================================================================
-# claude-statusline Home Manager Module
+# statusline Home Manager Module
 # ==================================================================================================
 
 {
@@ -14,27 +14,27 @@
 }:
 
 let
-  cfg = config.programs.claude-statusline;
+  cfg = config.programs.statusline;
   toml = pkgs.formats.toml { };
 in
 {
   # ------------------------------------------------------------------------------------------------
   # Module Options
   # ------------------------------------------------------------------------------------------------
-  options.programs.claude-statusline = {
-    enable = lib.mkEnableOption "claude-statusline";
+  options.programs.statusline = {
+    enable = lib.mkEnableOption "statusline";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = packageFor pkgs;
-      defaultText = lib.literalMD "claude-statusline from this flake";
-      description = "Package that provides the `claude-statusline` command.";
+      defaultText = lib.literalMD "statusline from this flake";
+      description = "Package that provides the `statusline` command.";
     };
 
     settings = lib.mkOption {
       inherit (toml) type;
       default = { };
-      description = "Configuration written to `claude-statusline/config.toml` under XDG config.";
+      description = "Configuration written to `statusline/config.toml` under XDG config.";
     };
   };
 
@@ -44,8 +44,8 @@ in
   config = lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
 
-    xdg.configFile."claude-statusline/config.toml" = lib.mkIf (cfg.settings != { }) {
-      source = toml.generate "claude-statusline-config.toml" cfg.settings;
+    xdg.configFile."statusline/config.toml" = lib.mkIf (cfg.settings != { }) {
+      source = toml.generate "statusline-config.toml" cfg.settings;
     };
   };
 }

@@ -1,16 +1,16 @@
 #!/usr/bin/env nu
 
 # ==================================================================================================
-# Claude Code Status Line Integration Tests
+# Multi-Agent Status Line Integration Tests
 # ==================================================================================================
 
 use std/assert
 use std-rfc/str
-use ./config.nu [should-show-block]
-use ./providers/ccusage.nu [CCUSAGE_SPEC DAILY_SPEC]
+use ./harnesses.nu [resolve-harness should-show-block]
+use ./providers/ccusage.nu [CCUSAGE_SPEC DAILY_SPEC ccusage-spec]
 
 const SCRIPT_DIR = path self "."
-const SCRIPT = ($SCRIPT_DIR | path join "claude-statusline.nu")
+const SCRIPT = ($SCRIPT_DIR | path join "statusline.nu")
 
 const API_BASE_URL = "https://api.example.com"
 const BILLING_URL = "https://billing.example.com/v1/usage"
@@ -244,11 +244,14 @@ def invoke-statusline [
   let has_block_segment = (
     "block" in ($merged_cfg.layout?.rows? | default [["block"]] | flatten)
   )
-  let expected_ccusage_lock = if $has_block_segment and (should-show-block $claude_env) {
-    $ccusage_lock
-  } else {
-    $daily_lock
-  }
+  let claude_harness = (resolve-harness "claude" {})
+  let expected_ccusage_lock = (
+    if $has_block_segment and (should-show-block $claude_harness $claude_env) {
+      $ccusage_lock
+    } else {
+      $daily_lock
+    }
+  )
   let sync_args = if $async { [] } else { ["--sync-refresh"] }
   let path_list = if ($extra_path | is-not-empty) {
     $env.PATH | prepend $env.NU_TEST_STUBS | prepend $extra_path
@@ -318,7 +321,13 @@ def invoke-statusline [
 def assert-stale-preserved [result: record, original: string] {
   assert equal $result.run.exit_code 0 $result.run.stderr
   assert equal $result.flock_calls [
-    (expected-flock-call $result.cache_dir $result.config $CCUSAGE_SPEC.lock_name "ccusage")
+    (
+      expected-flock-call
+        $result.cache_dir
+        $result.config
+        $CCUSAGE_SPEC.lock_name
+        $CCUSAGE_SPEC.refresh
+    )
   ]
   assert equal $result.fields {
     block: "Block: $4.50 (2h5m left, $1.75/h)"
@@ -400,7 +409,13 @@ def "test stale cache serves stale immediately and refreshes cache for next rend
   let first = (invoke-statusline $dir)
   assert equal $first.run.exit_code 0 $first.run.stderr
   assert equal $first.flock_calls [
-    (expected-flock-call $first.cache_dir $first.config $CCUSAGE_SPEC.lock_name "ccusage")
+    (
+      expected-flock-call
+        $first.cache_dir
+        $first.config
+        $CCUSAGE_SPEC.lock_name
+        $CCUSAGE_SPEC.refresh
+    )
   ]
   assert equal $first.calls (refresh-calls $today)
   assert equal $first.curl_calls []
@@ -581,7 +596,7 @@ def "test layout without block skips ccusage blocks and queries daily only" [] {
   let first = (invoke-statusline $dir --extra-config $extra_cfg)
   assert equal $first.run.exit_code 0 $first.run.stderr
   assert equal $first.flock_calls [
-    (expected-flock-call $first.cache_dir $first.config $DAILY_SPEC.lock_name "ccusage-daily")
+    (expected-flock-call $first.cache_dir $first.config $DAILY_SPEC.lock_name $DAILY_SPEC.refresh)
   ]
   assert equal $first.calls [(daily-call $today)]
 
@@ -651,7 +666,7 @@ def "test non-subscription env hides block and skips ccusage blocks" [] {
     let first = (invoke-statusline $dir --extra-env $case.env)
     assert equal $first.run.exit_code 0 $"($case.name): ($first.run.stderr)"
     assert equal $first.flock_calls [
-      (expected-flock-call $first.cache_dir $first.config $DAILY_SPEC.lock_name "ccusage-daily")
+      (expected-flock-call $first.cache_dir $first.config $DAILY_SPEC.lock_name $DAILY_SPEC.refresh)
     ] $case.name
     assert equal $first.calls [(daily-call $today)] $case.name
 
@@ -706,7 +721,13 @@ def "test official base url and falsy cloud flags keep block visible" [] {
   )
   assert equal $first.run.exit_code 0 $first.run.stderr
   assert equal $first.flock_calls [
-    (expected-flock-call $first.cache_dir $first.config $CCUSAGE_SPEC.lock_name "ccusage")
+    (
+      expected-flock-call
+        $first.cache_dir
+        $first.config
+        $CCUSAGE_SPEC.lock_name
+        $CCUSAGE_SPEC.refresh
+    )
   ]
   assert equal $first.calls (refresh-calls $today)
 
@@ -735,7 +756,7 @@ def "test http cost source skips blocks, queries endpoint, and renders combined 
   let first = (invoke-statusline $dir --base-url $base_url)
   assert equal $first.run.exit_code 0 $first.run.stderr
   assert equal $first.flock_calls [
-    (expected-flock-call $first.cache_dir $first.config $DAILY_SPEC.lock_name "ccusage-daily")
+    (expected-flock-call $first.cache_dir $first.config $DAILY_SPEC.lock_name $DAILY_SPEC.refresh)
     (expected-flock-call $first.cache_dir $first.config $BILLING_SPEC.lock_name "source:billing")
   ]
   assert equal $first.calls [(daily-call $today)]
@@ -802,7 +823,7 @@ def "test http fallback renders single Today and non-matching URL stays local" [
         $unmatched_first.cache_dir
         $unmatched_first.config
         $DAILY_SPEC.lock_name
-        "ccusage-daily"
+        $DAILY_SPEC.refresh
     )
   ]
   assert equal $unmatched_first.calls [(daily-call $today)]
@@ -980,4 +1001,156 @@ def "test invalid theme warns on stderr, still renders, and refresh skips theme 
 
   assert equal $refresh_run.exit_code 0 $refresh_run.stderr
   assert equal $refresh_run.stderr ""
+}
+
+# --------------------------------------------------------------------------------------------------
+# Multi-Agent Harness Support
+# --------------------------------------------------------------------------------------------------
+
+def "test agy payload auto-detects, maps session cost, hides block, and isolates cache" [] {
+  let dir = (mktemp --directory)
+  let work_dir = ($dir | path join "work")
+  mkdir $work_dir
+  let cache_dir = ($dir | path join "cache")
+  mkdir $cache_dir
+  let cfg_path = ($dir | path join "config.toml")
+  (
+    '
+    [layout]
+    rows = [
+      ["dir"],
+      ["model", "session", "block", "today"],
+    ]
+    '
+    | str dedent
+    | save --force --raw $cfg_path
+  )
+
+  let agy_spec = (ccusage-spec "antigravity")
+  let agy_lock = ($cache_dir | path join $agy_spec.lock_name)
+  let agy_cache = ($cache_dir | path join $agy_spec.cache_name)
+  let stub_log = ($dir | path join "ccusage-calls.jsonl")
+  let flock_log = ($dir | path join "flock-calls.jsonl")
+  let payload = {
+    conversation_id: "conversation-42"
+    plan_tier: "pro"
+    workspace: {current_dir: $work_dir}
+    model: {
+      id: "gemini-4-neon"
+      display_name: "Gemini 4 Neon"
+    }
+    cost: {total_usd: 3.45}
+  }
+
+  let run_env = {
+    CCUSAGE_MODE: "success"
+    FLOCK_LOG: $flock_log
+    NO_COLOR: "1"
+    PATH: ($env.PATH | prepend $env.NU_TEST_STUBS)
+    STUB_LOCK: $agy_lock
+    STUB_LOG: $stub_log
+    TZ: "UTC"
+  }
+
+  # First run populates the isolated antigravity daily cache synchronously.
+  let first = with-env $run_env {
+    $payload
+    | to json --raw
+    | (
+      ^$nu.current-exe
+        --no-config-file
+        $SCRIPT
+          --config $cfg_path
+          --cache-dir $cache_dir
+          --sync-refresh
+      | complete
+    )
+  }
+  assert equal $first.exit_code 0 $first.stderr
+  assert ($agy_cache | path exists)
+  assert not (($cache_dir | path join $DAILY_SPEC.cache_name) | path exists)
+
+  let second = with-env $run_env {
+    $payload
+    | to json --raw
+    | (
+      ^$nu.current-exe
+        --no-config-file
+        $SCRIPT
+          --config $cfg_path
+          --cache-dir $cache_dir
+          --sync-refresh
+      | complete
+    )
+  }
+  assert equal $second.exit_code 0 $second.stderr
+  assert equal ($second.stdout | lines) [
+    "work"
+    "Gemini 4 Neon | Sess: $3.45 | Today: $15.25"
+  ]
+}
+
+def "test explicit agent flag overrides detection and rejects unknown agent or refresh target" [] {
+  let dir = (mktemp --directory)
+  let cache_dir = ($dir | path join "cache")
+  mkdir $cache_dir
+  let cfg_path = ($dir | path join "config.toml")
+  (
+    '
+    [local]
+    provider = "none"
+
+    [layout]
+    rows = [["session"]]
+    '
+    | str dedent
+    | save --force --raw $cfg_path
+  )
+
+  # Explicit --agent claude skips agy cost.total_usd normalization even with agy fields present.
+  let override = with-env {NO_COLOR: "1"} {
+    {
+      plan_tier: "pro"
+      cost: {total_usd: 3.45}
+    }
+    | to json --raw
+    | (
+      ^$nu.current-exe
+        --no-config-file
+        $SCRIPT
+          --agent "claude"
+          --config $cfg_path
+          --cache-dir $cache_dir
+      | complete
+    )
+  }
+  assert equal $override.exit_code 0 $override.stderr
+  assert equal $override.stdout ""
+
+  let bad_agent = with-env {NO_COLOR: "1"} {
+    "{}"
+    | (
+      ^$nu.current-exe
+        --no-config-file
+        $SCRIPT
+          --agent "nonexistent"
+          --config $cfg_path
+          --cache-dir $cache_dir
+      | complete
+    )
+  }
+  assert ($bad_agent.exit_code != 0)
+  assert ($bad_agent.stderr | str contains "unknown agent harness: nonexistent")
+
+  let bad_refresh = (
+    ^$nu.current-exe
+      --no-config-file
+      $SCRIPT
+        --config $cfg_path
+        --cache-dir $cache_dir
+        --refresh "ccusage:../escape"
+    | complete
+  )
+  assert ($bad_refresh.exit_code != 0)
+  assert ($bad_refresh.stderr | str contains "unknown ccusage subcommand: ../escape")
 }
