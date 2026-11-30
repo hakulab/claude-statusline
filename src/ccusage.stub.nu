@@ -18,7 +18,7 @@ def --wrapped main [...args: string] {
   | save --append $env.STUB_LOG
 
   let payload = match $args {
-    ["claude" "blocks" "--active" "--json" "--offline"] => {
+    [$sub "blocks" "--active" "--json" "--offline"] => {
       match $mode {
         "fail-blocks" => {
           print --stderr "Injected blocks query failure"
@@ -37,12 +37,13 @@ def --wrapped main [...args: string] {
         }
       }
     }
-    ["claude" "daily" "--since" $since "--until" $until "--json" "--offline"] => {
+    [$sub "daily" "--since" $since "--until" $until "--json" "--offline"] => {
       if $mode == "fail-daily" {
         print --stderr "Injected daily query failure"
         exit 1
       }
-      {totals: {totalCost: 40.75}}
+      let cost = if $sub == "antigravity" { 15.25 } else { 40.75 }
+      {totals: {totalCost: $cost}}
     }
     _ => {
       print --stderr $"Unexpected ccusage arguments: ($args | to nuon)"

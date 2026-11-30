@@ -11,9 +11,9 @@ Use the [release skill](https://github.com/hakulab/plugins/blob/main/plugins/hak
 
 Within a minor version, stable releases keep these compatible:
 
-- CLI flags (`--config`, `--cache-dir`, `--refresh`, `--sync-refresh`), `NO_COLOR`, and exit codes
+- CLI flags (`--agent`, `--config`, `--cache-dir`, `--refresh`, `--sync-refresh`), `NO_COLOR`, and exit codes
 - TOML configuration schema (`[defaults]`, `[layout]`, `[theme]`, `[local]`, `[models]`, `[[cost_sources]]`)
-- The flake's `packages`, `overlays.default`, and `homeModules.default` outputs, and `programs.claude-statusline` options
+- The flake's `packages`, `overlays.default`, and `homeModules.default` outputs, and `programs.statusline` options
 
 ## Preparation and verification
 
@@ -24,4 +24,4 @@ nix flake check --all-systems
 nix develop -c run-hooks
 ```
 
-After publication, verify that `nix run github:hakulab/claude-statusline/vX.Y.Z -- --help` starts and prints its usage.
+After publication, verify that `nix run github:hakulab/statusline/vX.Y.Z -- --help` starts and prints its usage.

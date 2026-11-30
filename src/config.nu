@@ -22,37 +22,13 @@ const DEFAULT_THEME = {
 }
 
 # --------------------------------------------------------------------------------------------------
-# Environment Detection
-# --------------------------------------------------------------------------------------------------
-
-const OFFICIAL_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
-
-const NON_SUBSCRIPTION_ENV_KEYS = [
-  "ANTHROPIC_API_KEY"
-  "ANTHROPIC_AUTH_TOKEN"
-]
-
-const CLOUD_PROVIDER_ENV_KEYS = [
-  "CLAUDE_CODE_USE_BEDROCK"
-  "CLAUDE_CODE_USE_VERTEX"
-  "CLAUDE_CODE_USE_FOUNDRY"
-]
-
-const TRUTHY_ENV_VALUES = [
-  "1"
-  "true"
-  "yes"
-  "on"
-]
-
-# --------------------------------------------------------------------------------------------------
 # Defaults and Config Loading
 # --------------------------------------------------------------------------------------------------
 
 export def default-config-path []: nothing -> path {
   let home = ($env.HOME? | default --empty $nu.home-dir)
   let config_home = ($env.XDG_CONFIG_HOME? | default --empty ($home | path join ".config"))
-  $config_home | path join "claude-statusline/config.toml"
+  $config_home | path join "statusline/config.toml"
 }
 
 export def default-config []: nothing -> record {
@@ -161,33 +137,11 @@ export def load-config [config_path: string = ""]: nothing -> record {
 }
 
 # --------------------------------------------------------------------------------------------------
-# Block Visibility and Cost Source Matching
+# Cost Source Matching
 # --------------------------------------------------------------------------------------------------
 
 def env-string [env_vars: record, key: string]: nothing -> string {
   $env_vars | get -o $key | default "" | into string | str trim
-}
-
-def env-truthy [env_vars: record, key: string]: nothing -> bool {
-  (env-string $env_vars $key | str lowercase) in $TRUTHY_ENV_VALUES
-}
-
-def has-custom-base-url [env_vars: record]: nothing -> bool {
-  let raw = (env-string $env_vars "ANTHROPIC_BASE_URL")
-  if ($raw | is-empty) {
-    return false
-  }
-  ($raw | str trim --right --char "/" | str lowercase) != $OFFICIAL_ANTHROPIC_BASE_URL
-}
-
-export def should-show-block [env_vars: record]: nothing -> bool {
-  let has_api_auth = (
-    $NON_SUBSCRIPTION_ENV_KEYS | any {|key| env-string $env_vars $key | is-not-empty }
-  )
-  let has_cloud_provider = (
-    $CLOUD_PROVIDER_ENV_KEYS | any {|key| env-truthy $env_vars $key }
-  )
-  not ($has_api_auth or $has_cloud_provider or (has-custom-base-url $env_vars))
 }
 
 # For HTTP(S) prefixes, require an exact match or a `/` boundary so `https://api.example.com`
@@ -205,10 +159,15 @@ def prefix-matches [value: string, prefix: string]: nothing -> bool {
   }
 }
 
-export def source-matches [entry: record, env_vars: record]: nothing -> bool {
+export def source-matches [
+  entry: record
+  env_vars: record
+  agent_id: string = ""
+]: nothing -> bool {
   let matcher = ($entry.match? | default {})
   let prefixes = ($matcher.env_prefix? | default {})
   let required = ($matcher.env_exists? | default [])
+  let agents = ($matcher.agents? | default [])
 
   let prefix_ok = (
     $prefixes
@@ -222,13 +181,22 @@ export def source-matches [entry: record, env_vars: record]: nothing -> bool {
     $required
     | all {|key| env-string $env_vars $key | is-not-empty }
   )
+  let agent_ok = if ($agents | is-empty) {
+    true
+  } else {
+    $agent_id in $agents
+  }
 
-  $prefix_ok and $exists_ok
+  $prefix_ok and $exists_ok and $agent_ok
 }
 
-export def active-cost-sources [config: record, env_vars: record]: nothing -> list<record> {
+export def active-cost-sources [
+  config: record
+  env_vars: record
+  agent_id: string = ""
+]: nothing -> list<record> {
   $config.cost_sources
-  | where {|entry| ($entry.id | is-not-empty) and (source-matches $entry $env_vars) }
+  | where {|entry| ($entry.id | is-not-empty) and (source-matches $entry $env_vars $agent_id) }
 }
 
 # --------------------------------------------------------------------------------------------------

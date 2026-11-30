@@ -1,11 +1,11 @@
 # Configuration reference
 
-`claude-statusline` reads `${XDG_CONFIG_HOME:-~/.config}/claude-statusline/config.toml` by default, or any TOML or JSON file passed via `--config <path>`. Every section and key is optional, and omitted keys fall back to the defaults below.
+`statusline` reads `${XDG_CONFIG_HOME:-~/.config}/statusline/config.toml` by default, or any TOML or JSON file passed via `--config <path>`. Every section and key is optional, and omitted keys fall back to the defaults below.
 
-When using the Home Manager module, pass any of these keys under `programs.claude-statusline.settings` to generate `config.toml`:
+When using the Home Manager module, pass any of these keys under `programs.statusline.settings` to generate `config.toml`:
 
 ```nix
-programs.claude-statusline = {
+programs.statusline = {
   enable = true;
   settings = {
     defaults.cache_ttl = "30s";
@@ -56,7 +56,7 @@ Row 0 defaults to `" "` unless overridden by `separators[0]`. Rows beyond the le
 
 Unknown segment names are ignored.
 
-The `block` segment is automatically hidden in non-subscription environments whenever any of the following applies:
+The `block` segment is automatically hidden for harnesses without block support (such as `agy` / Antigravity CLI) and in non-subscription Claude Code environments whenever any of the following applies:
 
 - `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set and non-blank.
 - `ANTHROPIC_BASE_URL` points to an endpoint other than `https://api.anthropic.com`.
@@ -145,12 +145,13 @@ Each entry has three fields:
 
 #### `[cost_sources.match]`
 
-| Key          | Type            | Description                                          |
-| ------------ | --------------- | ---------------------------------------------------- |
-| `env_prefix` | `table<string>` | Required prefix for each listed environment variable |
-| `env_exists` | `list<string>`  | Environment variables that must be set and non-blank |
+| Key          | Type            | Description                                                           |
+| ------------ | --------------- | --------------------------------------------------------------------- |
+| `agents`     | `list<string>`  | Optional harness IDs (`"claude"`, `"agy"`) to restrict this source to |
+| `env_prefix` | `table<string>` | Required prefix for each listed environment variable                  |
+| `env_exists` | `list<string>`  | Environment variables that must be set and non-blank                  |
 
-HTTP and HTTPS prefixes in `env_prefix` require an exact match or a `/` path boundary.
+When `agents` is omitted or empty, the source matches all harnesses. HTTP and HTTPS prefixes in `env_prefix` require an exact match or a `/` path boundary.
 
 #### `[cost_sources.source]` (HTTP)
 

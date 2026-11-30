@@ -1,15 +1,16 @@
 #!/usr/bin/env nu
 
 # ==================================================================================================
-# Claude Code Status Line
+# Multi-Agent Status Line
 # ==================================================================================================
 # Renders configurable rows of segments with lazy execution and stale-while-revalidate cost caching.
 # ==================================================================================================
 
 use ./cache.nu [read-cached write-cache]
-use ./config.nu [active-cost-sources load-config row-separator should-show-block]
+use ./config.nu [active-cost-sources load-config row-separator]
 use ./format.nu [paint]
-use ./providers/ccusage.nu [CCUSAGE_SPEC DAILY_SPEC current-ccusage]
+use ./harnesses.nu [known-ccusage-subcommands normalize-input resolve-harness should-show-block]
+use ./providers/ccusage.nu [ccusage-spec current-ccusage]
 use ./providers/command.nu [fetch-command]
 use ./providers/common.nu [source-cache-spec]
 use ./providers/http.nu [auth-ready fetch-http]
@@ -29,7 +30,7 @@ const SCRIPT_PATH = path self
 def default-cache-dir []: nothing -> path {
   let home = ($env.HOME? | default --empty $nu.home-dir)
   let cache_home = ($env.XDG_CACHE_HOME? | default --empty ($home | path join ".cache"))
-  $cache_home | path join "claude-statusline"
+  $cache_home | path join "statusline"
 }
 
 def refresh-source [source_id: string, cache_dir: path, config: record]: nothing -> nothing {
@@ -49,6 +50,22 @@ def refresh-source [source_id: string, cache_dir: path, config: record]: nothing
   write-cache ($cache_dir | path join $spec.cache_name) $data
 }
 
+def refresh-ccusage [
+  subcommand: string
+  cache_dir: path
+  --with-blocks
+]: nothing -> nothing {
+  let known = (known-ccusage-subcommands)
+  if not ($subcommand in $known) {
+    error make {
+      msg: $"unknown ccusage subcommand: ($subcommand) \(expected ($known | str join ', ')\)"
+    }
+  }
+  let spec = (ccusage-spec $subcommand --with-blocks=$with_blocks)
+  let data = (current-ccusage --subcommand $subcommand --with-blocks=$with_blocks)
+  write-cache ($cache_dir | path join $spec.cache_name) $data
+}
+
 def refresh-target [target: string, cache_dir: path, config: record]: nothing -> nothing {
   if ($target | str starts-with "source:") {
     let source_id = ($target | str substring 7..)
@@ -56,13 +73,25 @@ def refresh-target [target: string, cache_dir: path, config: record]: nothing ->
     return
   }
 
+  if ($target | str starts-with "ccusage:") {
+    let sub = ($target | str substring 8..)
+    if ($sub | is-not-empty) {
+      refresh-ccusage $sub $cache_dir --with-blocks
+      return
+    }
+  }
+
+  if ($target | str starts-with "ccusage-daily:") {
+    let sub = ($target | str substring 14..)
+    if ($sub | is-not-empty) {
+      refresh-ccusage $sub $cache_dir
+      return
+    }
+  }
+
   match $target {
-    "ccusage" => {
-      write-cache ($cache_dir | path join $CCUSAGE_SPEC.cache_name) (current-ccusage --with-blocks)
-    }
-    "ccusage-daily" => {
-      write-cache ($cache_dir | path join $DAILY_SPEC.cache_name) (current-ccusage)
-    }
+    "ccusage" => { refresh-ccusage "claude" $cache_dir --with-blocks }
+    "ccusage-daily" => { refresh-ccusage "claude" $cache_dir }
     _ => {
       error make {msg: $"unknown refresh target: ($target)"}
     }
@@ -142,11 +171,12 @@ def join-row [parts: list<string>, separator: string, sep_style: string]: nothin
 # Entry Point
 # --------------------------------------------------------------------------------------------------
 
-# Render a configurable Claude Code status line from JSON on stdin.
+# Render a configurable multi-agent status line from JSON on stdin.
 def main [
+  --agent: string = "auto" # Agent harness: auto, claude, or agy (alias: antigravity)
   --config: string = "" # Path to TOML or JSON configuration file
-  --cache-dir: string = "" # Cache directory (default: $XDG_CACHE_HOME/claude-statusline)
-  --refresh: string = "" # Refresh target to write and exit: ccusage, ccusage-daily, or source:<id>
+  --cache-dir: string = "" # Cache directory (default: $XDG_CACHE_HOME/statusline)
+  --refresh: string = "" # Refresh target: ccusage[:<sub>], ccusage-daily[:<sub>], or source:<id>
   --sync-refresh # Wait for cache refreshes to complete before exiting
 ] {
   let effective_cache_dir = if ($cache_dir | is-not-empty) {
@@ -162,11 +192,13 @@ def main [
 
   let resolved_theme = (resolve-theme $config_data.theme $env)
   for warning in $resolved_theme.warnings {
-    print --stderr $"claude-statusline: warning: ($warning)"
+    print --stderr $"statusline: warning: ($warning)"
   }
   let theme = $resolved_theme.theme
 
-  let input = (read-input)
+  let raw_input = (read-input)
+  let harness = (resolve-harness $agent $raw_input)
+  let input = (normalize-input $harness $raw_input)
   let active_segments = ($config_data.layout.rows | flatten | uniq)
   let needs_git = ("git" in $active_segments)
   let needs_block = ("block" in $active_segments)
@@ -175,10 +207,10 @@ def main [
   let cwd = (input-cwd $input)
   let git_info = if $needs_git { format-git-info $cwd --theme $theme } else { "" }
 
-  let show_block = ($needs_block and (should-show-block $env))
+  let show_block = ($needs_block and (should-show-block $harness $env))
 
   let local_usage = if $config_data.local.provider == "ccusage" and ($show_block or $needs_today) {
-    let spec = if $show_block { $CCUSAGE_SPEC } else { $DAILY_SPEC }
+    let spec = (ccusage-spec $harness.ccusage_subcommand --with-blocks=$show_block)
     (
       read-cached
         $effective_cache_dir
@@ -194,7 +226,7 @@ def main [
   }
 
   let remote_usages = if $needs_today {
-    active-cost-sources $config_data $env
+    active-cost-sources $config_data $env $harness.id
     | where {|entry| source-ready $entry $env }
     | each {|entry|
       let spec = (source-cache-spec $entry.id)

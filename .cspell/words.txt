@@ -1,3 +1,4 @@
+agy
 cacert
 cachix
 catppuccin
