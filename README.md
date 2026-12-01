@@ -33,7 +33,7 @@ nix run github:hakulab/statusline -- --help
 
 ### Home Manager
 
-Add the flake input (`inputs.statusline.url = "github:hakulab/statusline";`), import `inputs.statusline.homeModules.default`, and enable the module:
+Add the flake input (`inputs.statusline.url = "github:hakulab/statusline";`), import `inputs.statusline.homeManagerModules.default`, and enable the module:
 
 ```nix
 programs.statusline.enable = true;

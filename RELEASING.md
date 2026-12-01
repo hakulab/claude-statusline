@@ -13,7 +13,7 @@ Within a minor version, stable releases keep these compatible:
 
 - CLI flags (`--agent`, `--config`, `--cache-dir`, `--refresh`, `--sync-refresh`), `NO_COLOR`, and exit codes
 - TOML configuration schema (`[defaults]`, `[layout]`, `[theme]`, `[local]`, `[models]`, `[[cost_sources]]`)
-- The flake's `packages`, `overlays.default`, and `homeModules.default` outputs, and `programs.statusline` options
+- The flake's `packages`, `overlays.default`, and `homeManagerModules.default` outputs, and `programs.statusline` options
 
 ## Preparation and verification
 
